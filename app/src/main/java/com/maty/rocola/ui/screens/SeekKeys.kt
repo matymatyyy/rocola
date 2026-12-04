@@ -20,7 +20,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -148,7 +147,7 @@ fun AnimatedVisibilityScope.SeekStrip(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val touch by rememberUpdatedState(onTouch)
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(14.dp)
     val steps = if (direction == SeekDirection.Forward) SEEK_STEPS_SECONDS.toList() else SEEK_STEPS_SECONDS.reversed()
     // Se encienden una tras otra, de la más chica a la más grande. (Se arman acá afuera porque
     // dentro de la fila no se puede usar el alcance de AnimatedVisibility.)
@@ -172,10 +171,8 @@ fun AnimatedVisibilityScope.SeekStrip(
             // Un toque entre las teclas no llega al dial de abajo: solo reinicia la cuenta.
             .pointerInput(Unit) { detectTapGestures { touch() } },
     ) {
-        Row(
-            Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        // Las teclas cubren toda la tira (cada una trae su propio margen), así todo toque cae en alguna.
+        Row(Modifier.padding(horizontal = 2.dp)) {
             steps.forEach { seconds ->
                 SeekKey(
                     seconds = seconds,
@@ -212,13 +209,6 @@ private fun SeekKey(
     val label = "${direction.verb} $seconds segundos"
     Box(
         modifier
-            .defaultMinSize(minWidth = 54.dp, minHeight = 38.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(11.dp))
-            .background(lerp(Rocola.Marfil.copy(alpha = 0.08f), accent, lit))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -228,6 +218,15 @@ private fun SeekKey(
                 }
             }
             .semantics { contentDescription = label }
+            // Se toca en todo el alto de la tira; la tecla dibujada es más chica y abajo queda lugar para la mecha.
+            .padding(start = 2.dp, end = 2.dp, top = 3.dp, bottom = 5.dp)
+            .defaultMinSize(minWidth = 54.dp, minHeight = 34.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .background(lerp(Rocola.Marfil.copy(alpha = 0.08f), accent, lit))
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

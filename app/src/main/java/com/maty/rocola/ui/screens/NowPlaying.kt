@@ -420,7 +420,8 @@ private fun DialAndTransport(
                 visible = seekKeys == direction,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = TransportHeight + 5.dp),
+                    // Entre el pie del dial y la tecla de reproducir, sin tapar las marcas del dial.
+                    .padding(bottom = TransportHeight + 4.dp),
                 enter = if (reduceMotion) {
                     EnterTransition.None
                 } else {
