@@ -2,12 +2,17 @@
 
 package com.maty.rocola.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -16,6 +21,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -63,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -110,6 +118,7 @@ class NowPlayingActions(
     val skipNextItem: () -> Unit,
     val skipPreviousItem: () -> Unit,
     val seekTo: (Long) -> Unit,
+    val seekBy: (Long) -> Unit,
     val toggleShuffle: () -> Unit,
     val cycleRepeat: () -> Unit,
     val toggleFavorite: () -> Unit,
@@ -139,6 +148,7 @@ fun NowPlayingScreen(
     val background by animateColorAsState(palette.background, tween(650), label = "bg")
     val accent by animateColorAsState(palette.accent, tween(650), label = "accent")
     val onAccent by animateColorAsState(palette.onAccent, tween(650), label = "onAccent")
+    val surface by animateColorAsState(palette.surface, tween(650), label = "surface")
     var dragY by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val dismissPx = with(LocalDensity.current) { 140.dp.toPx() }
@@ -221,9 +231,7 @@ fun NowPlayingScreen(
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                PositionDial(position, state.durationMs, accent, actions.seekTo)
-                Spacer(Modifier.height(18.dp))
-                Transport(state, accent, onAccent, actions)
+                DialAndTransport(state, position, accent, onAccent, surface, actions)
                 Spacer(Modifier.height(22.dp))
                 BottomRow(queue, state, sleepTimer, actions)
                 Spacer(Modifier.height(8.dp))
@@ -350,14 +358,142 @@ private fun ArtStage(
     }
 }
 
+/** Alto de la fila de transporte (lo marca la tecla de reproducir). */
+private val TransportHeight = 70.dp
+
+/**
+ * El dial y la fila de transporte. Mantener apretado anterior o siguiente despliega, encima,
+ * teclas para retroceder o adelantar 5, 10 o 30 segundos; se esconden solas si no se tocan.
+ */
 @Composable
-private fun PositionDial(position: StateFlow<Long>, durationMs: Long, accent: Color, onSeek: (Long) -> Unit) {
-    val pos by position.collectAsStateWithLifecycle()
-    DialSeekBar(positionMs = pos, durationMs = durationMs, accent = accent, onSeek = onSeek, modifier = Modifier.fillMaxWidth())
+private fun DialAndTransport(
+    state: PlayerUiState,
+    position: StateFlow<Long>,
+    accent: Color,
+    onAccent: Color,
+    surface: Color,
+    actions: NowPlayingActions,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    var seekKeys by remember { mutableStateOf<SeekDirection?>(null) }
+    var touches by remember { mutableIntStateOf(0) }
+    var glides by remember { mutableIntStateOf(0) }
+    val previousPress = remember { MutableInteractionSource() }
+    val nextPress = remember { MutableInteractionSource() }
+    val holdingPrevious by previousPress.collectIsPressedAsState()
+    val holdingNext by nextPress.collectIsPressedAsState()
+    val holding = holdingPrevious || holdingNext
+    // La cuenta arranca al soltar la tecla y vuelve a empezar con cada toque.
+    LaunchedEffect(seekKeys, touches, holding) {
+        if (seekKeys != null && !holding) {
+            delay(SEEK_KEYS_VISIBLE_MS)
+            seekKeys = null
+        }
+    }
+    val seek: (SeekDirection, Int) -> Unit = { direction, seconds ->
+        actions.seekBy(direction.sign * seconds * 1_000L)
+        glides++
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            PositionDial(position, state.durationMs, accent, actions.seekTo, glides)
+            Spacer(Modifier.height(18.dp))
+            Transport(
+                state = state,
+                accent = accent,
+                onAccent = onAccent,
+                actions = actions,
+                previousPress = previousPress,
+                nextPress = nextPress,
+                onHold = { direction ->
+                    seekKeys = direction
+                    touches++
+                },
+                onSkip = { seekKeys = null },
+                onSeek = seek,
+            )
+        }
+        SeekDirection.entries.forEach { direction ->
+            // Brotan desde el lado de la tecla que se mantuvo apretada.
+            val origin = if (direction == SeekDirection.Forward) TransformOrigin(0.8f, 1f) else TransformOrigin(0.2f, 1f)
+            AnimatedVisibility(
+                visible = seekKeys == direction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = TransportHeight + 5.dp),
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(140)) +
+                        scaleIn(spring(dampingRatio = 0.7f, stiffness = 650f), initialScale = 0.82f, transformOrigin = origin) +
+                        slideInHorizontally { width -> direction.sign * width / 6 }
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f, transformOrigin = origin)
+                },
+                label = "seekKeys",
+            ) {
+                SeekStrip(
+                    direction = direction,
+                    surface = surface,
+                    accent = accent,
+                    onAccent = onAccent,
+                    restartKey = touches,
+                    counting = !holding,
+                    onTouch = { touches++ },
+                    onSeek = { seconds ->
+                        seek(direction, seconds)
+                        touches++
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Qué saltos de las teclas ya se animaron y hasta cuándo sigue deslizándose la aguja. */
+private class NeedleGlide(var seen: Int) {
+    var endsAt = 0L
 }
 
 @Composable
-private fun Transport(state: PlayerUiState, accent: Color, onAccent: Color, actions: NowPlayingActions) {
+private fun PositionDial(position: StateFlow<Long>, durationMs: Long, accent: Color, onSeek: (Long) -> Unit, glides: Int) {
+    val pos by position.collectAsStateWithLifecycle()
+    val reduceMotion = LocalReduceMotion.current
+    val shown = remember { Animatable(pos.toFloat()) }
+    val glide = remember { NeedleGlide(glides) }
+    // Tras un salto con las teclas la aguja se desliza hasta el nuevo lugar (y los números corren);
+    // el avance normal y lo que se toca en el propio dial se muestran tal cual.
+    LaunchedEffect(pos, glides) {
+        val now = SystemClock.uptimeMillis()
+        if (glides != glide.seen) {
+            glide.seen = glides
+            if (!reduceMotion) glide.endsAt = now + 320L
+        }
+        val left = glide.endsAt - now
+        if (left > 0L) {
+            shown.animateTo(pos.toFloat(), tween(left.toInt().coerceAtLeast(90), easing = FastOutSlowInEasing))
+        } else {
+            shown.snapTo(pos.toFloat())
+        }
+    }
+    DialSeekBar(positionMs = shown.value.toLong(), durationMs = durationMs, accent = accent, onSeek = onSeek, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun Transport(
+    state: PlayerUiState,
+    accent: Color,
+    onAccent: Color,
+    actions: NowPlayingActions,
+    previousPress: MutableInteractionSource,
+    nextPress: MutableInteractionSource,
+    onHold: (SeekDirection) -> Unit,
+    onSkip: () -> Unit,
+    onSeek: (SeekDirection, Int) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -370,20 +506,36 @@ private fun Transport(state: PlayerUiState, accent: Color, onAccent: Color, acti
             onClick = actions.toggleShuffle,
         )
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = actions.previous, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Anterior", tint = Rocola.Marfil, modifier = Modifier.size(36.dp))
-        }
+        SkipKey(
+            icon = Icons.Rounded.SkipPrevious,
+            description = "Anterior",
+            direction = SeekDirection.Back,
+            dimmed = false,
+            interactionSource = previousPress,
+            onClick = {
+                onSkip()
+                actions.previous()
+            },
+            onHold = { onHold(SeekDirection.Back) },
+            onSeek = onSeek,
+        )
         Spacer(Modifier.width(10.dp))
         PlayKey(state.playWhenReady, accent, onAccent, actions.togglePlay)
         Spacer(Modifier.width(10.dp))
-        IconButton(onClick = actions.next, enabled = state.hasNext, modifier = Modifier.size(56.dp)) {
-            Icon(
-                Icons.Rounded.SkipNext,
-                contentDescription = "Siguiente",
-                tint = if (state.hasNext) Rocola.Marfil else Rocola.Marfil.copy(alpha = 0.35f),
-                modifier = Modifier.size(36.dp),
-            )
-        }
+        // Sin tema siguiente la tecla queda apagada, pero mantenerla sigue sirviendo para adelantar.
+        SkipKey(
+            icon = Icons.Rounded.SkipNext,
+            description = "Siguiente",
+            direction = SeekDirection.Forward,
+            dimmed = !state.hasNext,
+            interactionSource = nextPress,
+            onClick = {
+                onSkip()
+                if (state.hasNext) actions.next()
+            },
+            onHold = { onHold(SeekDirection.Forward) },
+            onSeek = onSeek,
+        )
         Spacer(Modifier.weight(1f))
         ToggleButton(
             icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -407,7 +559,7 @@ private fun PlayKey(playing: Boolean, accent: Color, onAccent: Color, onClick: (
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(stiffness = 600f), label = "press")
     Box(
         Modifier
-            .size(width = 88.dp, height = 70.dp)
+            .size(width = 88.dp, height = TransportHeight)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

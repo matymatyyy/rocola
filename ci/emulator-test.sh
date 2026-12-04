@@ -237,6 +237,54 @@ echo "== Volver desde la notificación"
 adb shell am start -W -a com.maty.rocola.action.OPEN_PLAYER -n "$PKG/.MainActivity" > /dev/null
 shot 16-reproductor-otra-vez 2
 
+echo "== Mantener apretado anterior o siguiente: saltar unos segundos"
+pb_pos() { pb_state | grep -oE "position=-?[0-9]+" | head -1 | cut -d= -f2; }
+hold() { adb shell input swipe "$1" "$2" "$1" "$2" 900; } # toque largo
+# Muestra las teclas de salto manteniendo la tecla $1 y toca la que dice $2, $3 veces.
+# Toca con las coordenadas del mismo volcado, así no se le pasa el tiempo en que se esconden.
+seek_keys() {
+  local key xy
+  xy=$(ui_find "$1")
+  if [ -z "$xy" ]; then fail "No encontré el botón $1"; return 1; fi
+  # shellcheck disable=SC2086
+  hold $xy
+  key=$(ui_find "$2")
+  if [ -z "$key" ]; then fail "Al mantener $1 no apareció \"$2\""; return 1; fi
+  for _ in $(seq 1 "${3:-1}"); do
+    # shellcheck disable=SC2086
+    adb shell input tap $key
+    sleep 0.6
+  done
+  sleep 1
+}
+on_screen "Minimizar" || { adb shell am start -W -a com.maty.rocola.action.OPEN_PLAYER -n "$PKG/.MainActivity" > /dev/null; sleep 2; }
+# En pausa las posiciones no se mueven solas y se pueden comparar exactas.
+adb shell input keyevent KEYCODE_MEDIA_PAUSE
+sleep 1.5
+T0=$(current_title)
+# Dos veces −30: los temas de prueba duran unos 32 s, así queda en el principio.
+if seek_keys "Anterior" "Retroceder 30 segundos" 2; then
+  P0=$(pb_pos)
+  if [ "${P0:-1}" -eq 0 ]; then pass "Mantener Anterior muestra −30 y vuelve al principio"; else fail "−30 no volvió al principio (posición $P0)"; fi
+  if seek_keys "Siguiente" "Adelantar 30 segundos"; then
+    shot 17-adelantar 0
+    P1=$(pb_pos)
+    D=$(( ${P1:-0} - ${P0:-0} ))
+    if [ "$D" -ge 28500 ] && [ "$D" -le 31500 ]; then pass "Mantener Siguiente muestra +30 y adelanta 30 s ($P0 -> $P1 ms)"; else fail "+30 no adelantó 30 s ($P0 -> $P1 ms)"; fi
+    if seek_keys "Anterior" "Retroceder 10 segundos"; then
+      shot 18-retroceder 0
+      P2=$(pb_pos)
+      D=$(( ${P1:-0} - ${P2:-0} ))
+      if [ "$D" -ge 8500 ] && [ "$D" -le 11500 ]; then pass "−10 retrocede 10 s ($P1 -> $P2 ms)"; else fail "−10 no retrocedió 10 s ($P1 -> $P2 ms)"; fi
+      if [ "$(current_title)" = "$T0" ]; then pass "Mantener las teclas no cambió de tema"; else fail "Mantener las teclas cambió de tema ($T0 -> $(current_title))"; fi
+      sleep 6
+      if on_screen "Retroceder 10 segundos" "Adelantar 30 segundos"; then fail "Las teclas de salto no se escondieron solas"; else pass "Las teclas de salto se esconden solas si no se tocan"; fi
+    fi
+  fi
+fi
+adb shell input keyevent KEYCODE_MEDIA_PLAY
+sleep 1
+
 echo "== Elegir varias canciones y borrarlas"
 media_count() { adb shell content query --uri content://media/external/audio/media --projection _id 2>/dev/null | grep -c "Row:"; }
 back # minimiza el reproductor que abrió la notificación
@@ -249,18 +297,18 @@ if [ -n "$XY" ]; then
   adb shell input swipe $XY $XY 900 # toque largo
   sleep 1.5
   tap "Bajamar" > /dev/null
-  shot 17-seleccion 1
+  shot 19-seleccion 1
   if on_screen "2 seleccionadas"; then pass "Selección múltiple con toque largo (2 seleccionadas)"; else fail "No quedaron 2 canciones seleccionadas"; fi
   if tap "Borrar"; then
     sleep 2
-    shot 18-confirmar-borrado 1
+    shot 20-confirmar-borrado 1
     # Botón ALLOW del cartel del sistema; si el volcado no lo encuentra, posición medida en la captura.
     if ! tap "ALLOW" "Allow" "PERMITIR" "Permitir" > /dev/null; then adb shell input tap 794 1408; fi
     sleep 5
     AFTER=$(media_count)
     if [ "$AFTER" -eq $((BEFORE - 2)) ]; then pass "Borró las 2 canciones elegidas ($BEFORE -> $AFTER en la biblioteca de Android)"; else fail "No se borraron las canciones ($BEFORE -> $AFTER)"; fi
     if adb shell ls /sdcard/Music/Rocola | grep -qiE "Arena_fr|Bajamar"; then fail "Los archivos siguen en el teléfono"; else pass "Los archivos se borraron del almacenamiento"; fi
-    shot 19-despues-de-borrar 2
+    shot 21-despues-de-borrar 2
     if is_playing; then pass "La música sigue después de borrar"; else fail "Se cortó la música al borrar ($(pb_state | cut -c1-60))"; fi
   else
     fail "No apareció la barra de acciones de la selección"

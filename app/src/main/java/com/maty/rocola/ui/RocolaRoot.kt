@@ -233,6 +233,7 @@ private fun nowPlayingActions(app: AppController): NowPlayingActions {
         skipNextItem = player::skipToNextItem,
         skipPreviousItem = player::skipToPreviousItem,
         seekTo = player::seekTo,
+        seekBy = player::seekBy,
         toggleShuffle = player::toggleShuffle,
         cycleRepeat = player::cycleRepeat,
         toggleFavorite = { player.state.value.current?.songId?.let { app.library.toggleFavorite(it) } },

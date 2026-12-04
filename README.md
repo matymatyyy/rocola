@@ -9,6 +9,7 @@ Reproductor de música para Android hecho con Kotlin, Jetpack Compose y Media3. 
 - **Notificación y pantalla de bloqueo**: anterior, pausa, siguiente y un corazón para marcar favoritas.
 - **Auriculares**: los botones de los auriculares (también Bluetooth) controlan la música, la pausa al desconectarlos, y retoma la última cola aunque la app esté cerrada.
 - **Reproductor**: tapa con colores que salen del disco, dial para adelantar o atrasar, deslizar la tapa para cambiar de tema, aleatorio, repetir, velocidad.
+- **Saltos rápidos**: mantené apretado anterior o siguiente y aparecen teclas para retroceder o adelantar 5, 10 o 30 segundos; si no las tocás, se esconden solas a los pocos segundos.
 - **Cola**: ver lo que sigue, reordenar arrastrando y quitar deslizando. "Reproducir a continuación" y "Agregar a la cola" desde cualquier canción.
 - **Temporizador para dormir**, con el volumen bajando de a poco, o al terminar la canción actual.
 - **Ecualizador** con estilos del sistema y refuerzo de graves.

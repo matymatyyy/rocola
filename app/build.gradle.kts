@@ -14,8 +14,8 @@ android {
         applicationId = "com.maty.rocola"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     // Clave de firma de desarrollo incluida en el repo para que cada build se pueda

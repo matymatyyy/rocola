@@ -325,6 +325,20 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         _position.value = positionMs
     }
 
+    /** Salta [deltaMs] dentro del tema actual (las teclas de ±5, 10 y 30 s), sin salirse de él. */
+    fun seekBy(deltaMs: Long) {
+        val c = controller ?: return
+        if (c.currentMediaItem == null) return
+        val from = c.currentPosition
+        val duration = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: _state.value.durationMs
+        var target = (from + deltaMs).coerceAtLeast(0L)
+        // Hacia adelante frena un segundo antes del final: el tema termina solo y sigue la cola.
+        if (deltaMs > 0 && duration > 0) target = target.coerceAtMost(maxOf(from, duration - 1_000L))
+        if (target == from) return
+        c.seekTo(target)
+        _position.value = target
+    }
+
     fun toggleShuffle() {
         controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
     }
